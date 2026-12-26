@@ -1,0 +1,60 @@
+name: Build
+
+# Push auf main: nur bauen und testen. Tag wie v1.0.0: zusätzlich Release.
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: cmake -S . -B build -A x64
+      - run: cmake --build build --config Release
+      - run: ctest --test-dir build -C Release --output-on-failure
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: build/Release/copytyper.exe
+          if-no-files-found: error
+
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build
+      - run: ctest --test-dir build --output-on-failure
+      - name: App signieren (ohne Zertifikat) und verpacken
+        run: |
+          codesign --force --sign - build/copytyper.app
+          codesign --verify --strict build/copytyper.app
+          lipo build/copytyper.app/Contents/MacOS/copytyper -verify_arch arm64 x86_64
+          ditto -c -k --keepParent build/copytyper.app copytyper-mac.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mac
+          path: copytyper-mac.zip
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, mac]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - run: gh release create "$GITHUB_REF_NAME" dist/copytyper.exe dist/copytyper-mac.zip --verify-tag --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
