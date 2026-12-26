@@ -70,6 +70,47 @@ static void test_clean(void)
     CLEANS(U('a', 0xD83D, 'b', 0xDC69, 0xDB40, 0xDC41), U('a', 'b'));
 }
 
+/* Vergleicht Text in Latin-1; '~' steht für ein weiches Trennzeichen. */
+static bool joins(const char *input, const char *expected)
+{
+    uint16_t buffer[1024];
+    size_t n = strlen(input);
+    for (size_t i = 0; i < n; i++)
+        buffer[i] = input[i] == '~' ? 0xAD : (unsigned char)input[i];
+    n = join_lines(buffer, clean_text(buffer, n));
+    if (n != strlen(expected))
+        return false;
+    for (size_t i = 0; i < n; i++)
+        if (buffer[i] != (unsigned char)expected[i])
+            return false;
+    return true;
+}
+
+static void test_join(void)
+{
+    /* Trennstrich weg, echter Bindestrich bleibt */
+    CHECK(joins("wirksam vertei-\r\ndigen zu", "wirksam verteidigen zu"));
+    CHECK(joins("externe Be-\ndrohungen", "externe Bedrohungen"));
+    CHECK(joins("Cyber-\nSicherheitspraktik", "Cyber-Sicherheitspraktik"));
+    CHECK(joins("Zero-Day-Schwachstellen\nsowie", "Zero-Day-Schwachstellen sowie"));
+    CHECK(joins("auszu- \n  richten", "auszurichten"));
+    CHECK(joins("gr\xF6-\n\xDF" "er", "gr\xF6\xDF" "er"));
+    CHECK(joins("vertei~\ndigen, Werk~zeug", "verteidigen, Werkzeug"));
+    /* Ergänzungsstrich, Abkürzung, Zahlen, Gedankenstrich */
+    CHECK(joins("Vor-\nund Nachteile", "Vor- und Nachteile"));
+    CHECK(joins("Ein-\noder", "Ein- oder"));
+    CHECK(joins("hun-\nderte Stun-\nund", "hunderte Stun- und"));
+    CHECK(joins("Run-\nundung", "Runundung"));
+    CHECK(joins("IT-\ngest\xFCtzt", "IT-gest\xFCtzt"));
+    CHECK(joins("2019-\n2020", "2019-2020"));
+    CHECK(joins("so -\nund", "so - und"));
+    /* Absätze, Rand, Text ohne Umbruch */
+    CHECK(joins("Ende.\n\n \nNeu", "Ende. Neu"));
+    CHECK(joins("\n\nText\n", "Text"));
+    CHECK(joins("\n \n", ""));
+    CHECK(joins("ohne  Umbruch - bleibt-so", "ohne  Umbruch - bleibt-so"));
+}
+
 static void begin(void)
 {
     static const uint16_t sample[] = { 'H', 0x200B, 'i', 0xD83D, 0xDE00 };
@@ -123,6 +164,7 @@ static void test_flow(void)
 int main(void)
 {
     test_clean();
+    test_join();
     test_flow();
     puts(failures ? "Tests fehlgeschlagen" : "Alle Tests bestanden");
     return failures != 0;

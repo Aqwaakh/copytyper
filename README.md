@@ -25,7 +25,9 @@ Die Programme sind nicht signiert, deshalb warnt das System beim ersten Start:
 2. Innerhalb von 5 Sekunden ins Zielfenster klicken.
 3. Warten, bis alles getippt ist. **Esc** stoppt jederzeit.
 
-Zeilenumbrüche werden als Enter getippt. In Chats kann das die Nachricht abschicken.
+Der Text wird immer als durchgehender Fließtext getippt, auch über Absätze hinweg.
+Trennstriche am Zeilenende, etwa aus PDFs, fallen weg („vertei-/digen“ wird
+„verteidigen“). Echte Bindestriche bleiben („Cyber-/Sicherheit“, „Vor-/und Nachteile“).
 
 ## Selbst bauen
 

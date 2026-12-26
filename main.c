@@ -104,12 +104,77 @@ static size_t clean_text(uint16_t *t, size_t len)
         } else if (is_odd_space(c)) {
             t[w++] = ' ';
             prev = ' ';
+        } else if ((c == 0xAD || c == 0x02 || c == 0xFFFE) &&
+                   is_line_break(next)) {
+            /* So kopieren manche PDF-Programme den Trennstrich am Zeilenende;
+             * join_lines entscheidet dann, ob er wegfällt. */
+            t[w++] = '-';
+            prev = '-';
         } else if (c == '\t' || !is_artifact(c) ||
                    belongs_to_emoji(c, prev, next)) {
             t[w++] = units[0];
             if (count == 2)
                 t[w++] = units[1];
             prev = c;
+        }
+    }
+    return w;
+}
+
+/* ------------------------------------------------------------------ */
+/* Zeilen zu Fließtext zusammenfügen                                   */
+/* ------------------------------------------------------------------ */
+
+static bool is_blank(uint16_t c) { return c == ' ' || c == '\t' || c == '\n'; }
+static bool is_hyphen(uint16_t c) { return c == '-' || c == 0x2010; }
+
+static bool is_lower(uint16_t c)
+{
+    return in_range(c, 'a', 'z') || (in_range(c, 0xDF, 0xFF) && c != 0xF7) ||
+           in_range(c, 0x0300, 0x036F) || /* zerlegte Umlaute aus PDFs */
+           in_range(c, 0xFB00, 0xFB06);   /* Ligaturen wie fi und fl */
+}
+
+/* Steht hier "und", "oder" ...? Dann ist der Strich davor ein
+ * Ergänzungsstrich wie in "Vor- und Nachteile". */
+static bool starts_conjunction(const uint16_t *t, size_t left)
+{
+    static const char *const words[] = { "und", "oder", "bzw", "and", "or" };
+    for (size_t i = 0; i < sizeof words / sizeof words[0]; i++) {
+        size_t n = 0;
+        while (n < left && words[i][n] && t[n] == (uint16_t)words[i][n])
+            n++;
+        if (!words[i][n] && (n == left || !is_lower(t[n])))
+            return true;
+    }
+    return false;
+}
+
+/* Ersetzt Zeilenumbrüche samt Leerraum drumherum durch ein Leerzeichen und
+ * entfernt dabei Trennstriche. Gibt die neue Länge zurück. */
+static size_t join_lines(uint16_t *t, size_t len)
+{
+    size_t r = 0, w = 0;
+
+    while (r < len) {
+        if (t[r] != '\n') {
+            t[w++] = t[r++];
+            continue;
+        }
+        while (w > 0 && is_blank(t[w - 1]))
+            w--;
+        while (r < len && is_blank(t[r]))
+            r++;
+        if (w == 0 || r == len)
+            continue; /* am Rand des Textes ersatzlos */
+
+        if (w >= 2 && is_hyphen(t[w - 1]) && !is_blank(t[w - 2]) &&
+            !starts_conjunction(t + r, len - r)) {
+            /* "vertei-|digen" ohne Strich, "Cyber-|Sicherheit" mit */
+            if (is_lower(t[w - 2]) && is_lower(t[r]))
+                w--;
+        } else {
+            t[w++] = ' ';
         }
     }
     return w;
@@ -145,7 +210,7 @@ void app_start(void)
         platform_set_status("Text konnte nicht gelesen werden.");
         return;
     }
-    text_len = clean_text(text, text_len);
+    text_len = join_lines(text, clean_text(text, text_len));
     if (text_len == 0) {
         finish("Bitte zuerst einen Text einf\xC3\xBCgen.");
         return;
